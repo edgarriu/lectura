@@ -2088,7 +2088,7 @@ function goodLine(l){
 function joinLines(lines){
   const out=[]; let cur="";
   for(const raw of lines){
-    const l=raw.trim().replace(/(\p{L})\|$/u,"$1!").replace(/(\p{Ll})7$/u,"$1?").replace(/(\p{Ll}{3})2$/u,"$1?").replace(/\s[l|]$/u,"!"); if(!l) continue;
+    const l=raw.trim(); if(!l) continue;
     if(/\p{L}-$/u.test(cur)) cur=cur.slice(0,-1)+l;        // paraula partida amb guionet
     else cur+=(cur?" ":"")+l;
     if(/[.?!…:»”"]$/.test(l)){ out.push(cur); cur=""; }
@@ -2098,24 +2098,11 @@ function joinLines(lines){
 }
 /* Retocs d'errors típics de l'OCR: signes, i/l/I soltes, majúscules */
 function fixText(s,lang){
-  s=s.replace(/(?<!\p{L})([Ss])([oO])['’´`‘]([nN])(?!\p{L})/gu,(m,a,o,n)=>a+(o==="O"?"Ó":"ó")+n);   // so'n → són
-  s=s.replace(/(\p{Ll})7(?=\s|$|[,.;:])/gu,"$1?")            // estàs7 → estàs?
-     .replace(/(\p{Ll}{3})2(?=\s|$|[,.;:])/gu,"$1?")        // estàs2 → estàs? (no toca km2, m2)
-     .replace(/(\p{Ll})[I|1](?=\s|$|[,.;:])/gu,"$1!")         // hola| / holaI → hola!
+  s=s.replace(/(?<!\p{L})([Ss])([oO])['’´`‘]([nN])(?!\p{L})/gu,(m,a,o,n)=>a+(o==="O"?"Ó":"ó")+n)   // so'n → són
      .replace(/\s+([?!,.;:])/g,"$1")                          // sense espai abans del signe
      .replace(/([?!])(?=\p{L})/gu,"$1 ");                     // espai després de ? !
-  if(lang!=="eng"){                                           // la conjunció «i» mal llegida
-    s=s.replace(/(\S+\s+)([Il|])(?=\s|[,.;:?!]|$)/gu,(m,pre,c,off,str)=>{
-        const rest=str.slice(off+m.length);
-        if(c!=="I"&&/^\s*$|^\s+\p{Lu}/u.test(rest)) return pre.trimEnd()+"!";     // «l» al final de frase → !
-        return (c==="I"&&/^\p{Lu}/u.test(pre.trim()))?m:pre+"i";                    // conjunció «i»
-      })
-     .replace(/^[l|](?=\s)/,"I");
-  }
-  s=s.replace(/(?<!\p{L})(\p{Ll}+\p{Lu}\p{L}*)(?!\p{L})/gu,w=>w.toLowerCase())                 // mEs → mes
-     .replace(/(?<!\p{L})(\p{Lu})(\p{Lu}+)(?=\p{Ll})(?!s(?!\p{L}))/gu,(m,a,b)=>a+b.toLowerCase()); // EScola → Escola
   const ABR=new Set(["sr","sra","dr","dra","pàg","pag","núm","etc","ex","av","tel","art","vol","st","sta","cia"]);
-  s=s.replace(/(^|[?!…]\s+|\n\n|(\p{L}+)\.\s+)(["«“]?)(\p{Ll})/gu,(m,a,w,q,c)=>
+  s=s.replace(/(^|[?!…]\s+|\n\n|(?<!\p{L})(\p{L}+)\.\s+)(["«“]?)(\p{Ll})/gu,(m,a,w,q,c)=>
       (w&&(w.length<2||ABR.has(w.toLowerCase())))?m:a+q+c.toUpperCase());   // majúscula inicial de frase
   return s;
 }
@@ -2246,9 +2233,17 @@ const PPOCR=(function(){
       items.push({text:res.text.trim(),conf:res.conf,cx,cy,h:(b.vmax-b.vmin)*sy});
     }
     /* ordre de lectura: agrupa per files i dins la fila d'esquerra a dreta */
-    items.sort((a,b)=>a.cy-b.cy);
+    /* descarta lectures dubtoses (dibuixos, soroll) abans d'agrupar per files, i caixes de mida atípica */
+    const nLet=x=>(x.match(/[\p{L}\p{N}]/gu)||[]).length;
+    let use=items.filter(i=>i.conf>=0.6&&nLet(i.text)>=0.6*i.text.replace(/\s/g,"").length);
+    if(use.length>=4){
+      const hs=use.map(i=>i.h).sort((a,b)=>a-b), med=hs[hs.length>>1];
+      use=use.filter(i=>i.h<=3*med);
+    }
+    if(!use.length) use=items;
+    use.sort((a,b)=>a.cy-b.cy);
     const rows=[];
-    for(const it of items){
+    for(const it of use){
       const row=rows.find(r=>Math.abs(it.cy-r.cy)<=0.5*Math.min(it.h,r.h));
       if(row){ row.items.push(it); row.cy=row.items.reduce((s,i)=>s+i.cy,0)/row.items.length; row.h=Math.min(row.h,it.h); }
       else rows.push({cy:it.cy,h:it.h,items:[it]});
@@ -2327,7 +2322,7 @@ async function loadImage(f){
   catch(e){ return await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=URL.createObjectURL(f);}); }
 }
 function toRGBA(img){
-  const w0=img.naturalWidth||img.width, h0=img.naturalHeight||img.height, r=Math.min(1,2400/Math.max(w0,h0));
+  const w0=img.naturalWidth||img.width, h0=img.naturalHeight||img.height, r=Math.min(1,3200/Math.max(w0,h0));
   const c=document.createElement("canvas"); c.width=Math.round(w0*r); c.height=Math.round(h0*r);
   const g=c.getContext("2d",{willReadFrequently:true});
   g.fillStyle="#fff"; g.fillRect(0,0,c.width,c.height); g.drawImage(img,0,0,c.width,c.height);
