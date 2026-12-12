@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lector de síl·labes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Lexend:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<style>
+  /* OpenDyslexic: s'usa si la tens instal·lada, o si poses el fitxer OpenDyslexic-Regular.woff2 al costat d'aquest HTML */
+  @font-face{font-family:"OpenDyslexic";src:local("OpenDyslexic"),local("OpenDyslexic3"),local("OpenDyslexic Regular"),url("OpenDyslexic-Regular.woff2") format("woff2");}
+  :root{--bg:#fffbe8;--c0:#000000;--c1:#1d4ed8;--size:28px;--lh:1.9;--ls:0.04em;--ws:0.25em;
+        --font:"Lexend","Atkinson Hyperlegible",Verdana,sans-serif;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,sans-serif;background:#f3f4f6;color:#111}
+  header{padding:14px 18px;background:#1e293b;color:#fff}
+  header h1{margin:0;font-size:1.15rem}
+  main{max-width:960px;margin:0 auto;padding:14px;display:grid;gap:14px}
+  .panel{background:#fff;border-radius:10px;padding:14px;box-shadow:0 1px 3px #0002}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  button,.btn{font:inherit;padding:10px 16px;border:0;border-radius:8px;background:#1d4ed8;color:#fff;cursor:pointer}
+  button.sec{background:#e5e7eb;color:#111}
+  button:disabled{opacity:.5}
+  textarea{width:100%;min-height:130px;font:inherit;padding:10px;border:1px solid #cbd5e1;border-radius:8px}
+  label{font-size:.9rem;display:flex;flex-direction:column;gap:3px}
+  label.inline{flex-direction:row;align-items:center;gap:6px}
+  input[type=range]{width:140px}
+  #status{font-size:.9rem;color:#475569;min-height:1.2em}
+  #preview{max-height:90px;border-radius:6px;display:none}
+  #out{background:var(--bg);border-radius:10px;padding:22px;font-family:var(--font);font-size:var(--size);
+       line-height:var(--lh);letter-spacing:var(--ls);word-spacing:var(--ws);min-height:120px}
+  #out p{margin:0 0 1em}
+  .s0{color:var(--c0)} .s1{color:var(--c1)}
+  input[type=file]{display:none}
+</style>
+</head>
+<body>
+<header><h1>Lector de síl·labes · foto → text accessible</h1></header>
+<main>
+  <section class="panel">
+    <div class="row">
+      <label class="btn" for="file2">🖼️ Tria una imatge (galeria o càmera)</label>
+      <input id="file2" type="file" accept="image/*">
+      <label class="btn sec" for="file" style="background:#e5e7eb;color:#111">📷 Càmera directa</label>
+      <input id="file" type="file" accept="image/*" capture="environment">
+      <label>Idioma del text
+        <select id="lang">
+          <option value="cat">Català</option>
+          <option value="spa">Castellà</option>
+          <option value="cat+spa">Català + castellà</option>
+          <option value="eng">Anglès</option>
+        </select>
+      </label>
+      <img id="preview" alt="Vista prèvia">
+    </div>
+    <div id="status"></div>
+    <p style="margin:10px 0 4px;font-size:.9rem">Text (pots escriure'l, enganxar-lo o corregir el que ha llegit l'OCR):</p>
+    <textarea id="txt" placeholder="Escriu aquí o fes una foto…">Aquesta és una frase d'exemple: els alumnes llegeixen la història de l'escola amb més facilitat.</textarea>
+    <div class="row" style="margin-top:10px"><button id="go">Mostra amb síl·labes</button></div>
+  </section>
+
+  <section class="panel">
+    <div class="row">
+      <label>Tipografia
+        <select id="font">
+          <option value='"OpenDyslexic",Verdana,sans-serif'>OpenDyslexic</option>
+          <option value='"Lexend","Atkinson Hyperlegible",Verdana,sans-serif' selected>Lexend</option>
+          <option value='"Atkinson Hyperlegible",Verdana,sans-serif'>Atkinson Hyperlegible</option>
+          <option value='Verdana,sans-serif'>Verdana</option>
+        </select>
+      </label>
+      <label>Mida <input id="size" type="range" min="16" max="64" value="28"></label>
+      <label>Interlineat <input id="lh" type="range" min="1.2" max="3" step="0.1" value="1.9"></label>
+      <label>Espai entre lletres <input id="ls" type="range" min="0" max="0.25" step="0.01" value="0.04"></label>
+      <label>Espai entre paraules <input id="ws" type="range" min="0" max="1" step="0.05" value="0.25"></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="inline">Color A <input id="c0" type="color" value="#000000"></label>
+      <label class="inline">Color B <input id="c1" type="color" value="#1d4ed8"></label>
+      <label class="inline">Fons <input id="bg" type="color" value="#fffbe8"></label>
+      <label class="inline"><input id="cont" type="checkbox"> Continua l'alternança entre paraules</label>
+      <button class="sec" id="reset">Restableix</button>
+    </div>
+  </section>
+
+  <section id="out" aria-live="polite"></section>
+</main>
+
+<script>
+/* ---------- Divisió sil·làbica del català (basada en regles) ---------- */
+const VOW = "aeiouàèéíòóúïü";
+const ONSET2 = new Set(["bl","cl","fl","gl","pl","br","cr","dr","fr","gr","pr","tr",
+                        "ll","ny","rr","tx","gu","qu","gü","qü"]);
+
+function syllabify(word){
+  const w=[...word], l=w.map(c=>c.toLowerCase()), n=l.length;
+  const t=l.map(c=>VOW.includes(c));            // true = vocal
+  // u després de g/q i davant vocal: és part de l'atac (qua, gue, qüi…)
+  for(let i=1;i<n-1;i++){
+    if((l[i]==="u"||l[i]==="ü")&&(l[i-1]==="g"||l[i-1]==="q")&&VOW.includes(l[i+1])) t[i]=false;
+  }
+  // i inicial davant vocal (iogurt) fa de consonant
+  if(n>1&&l[0]==="i"&&t[1]) t[0]=false;
+
+  // nuclis: vocal sola o diftong decreixent (vocal + i/u àtones)
+  const nuc=[];
+  for(let i=0;i<n;){
+    if(!t[i]){i++;continue;}
+    const s=i; let e=i; i++;
+    if(i<n&&t[i]&&(l[i]==="i"||l[i]==="u")&&l[s]!=="ï"&&l[s]!=="ü"&&l[i]!==l[s]){ e=i; i++; }
+    nuc.push([s,e]);
+  }
+  if(nuc.length<2) return [word];
+
+  // talls entre nuclis
+  const cuts=[];
+  for(let k=0;k<nuc.length-1;k++){
+    const a=nuc[k][1]+1, b=nuc[k+1][0];
+    if(a===b){cuts.push(a);continue;}                 // hiat
+    const c=l.slice(a,b).join("");
+    const dot=c.indexOf("·");
+    if(dot>=0){cuts.push(a+dot+1);continue;}          // col·legi → col·|le
+    const m=(c.length>=2&&ONSET2.has(c.slice(-2)))?2:1;
+    cuts.push(b-m);
+  }
+  const out=[]; let prev=0;
+  for(const c of cuts){ out.push(w.slice(prev,c).join("")); prev=c; }
+  out.push(w.slice(prev).join(""));
+  return out.filter(Boolean);
+}
+
+/* ---------- Render ---------- */
+const $=id=>document.getElementById(id);
+const out=$("out");
+
+function render(){
+  const text=$("txt").value.replace(/\r/g,"");
+  const cont=$("cont").checked;
+  out.textContent="";
+  let k=0;
+  for(const para of text.split(/\n{2,}/)){
+    const p=document.createElement("p");
+    for(const line of para.split("\n")){
+      let last=0;
+      const re=/[\p{L}·]+/gu; let m;
+      const addPlain=s=>{ if(s) p.appendChild(document.createTextNode(s)); };
+      while((m=re.exec(line))){
+        addPlain(line.slice(last,m.index));
+        if(!cont) k=0;
+        for(const s of syllabify(m[0])){
+          const sp=document.createElement("span");
+          sp.className="s"+(k++%2); sp.textContent=s; p.appendChild(sp);
+        }
+        last=m.index+m[0].length;
+      }
+      addPlain(line.slice(last)+" ");
+    }
+    out.appendChild(p);
+  }
+}
+
+/* ---------- Ajustos ---------- */
+const DEF={font:'"Lexend","Atkinson Hyperlegible",Verdana,sans-serif',size:28,lh:1.9,ls:0.04,ws:0.25,c0:"#000000",c1:"#1d4ed8",bg:"#fffbe8",cont:false};
+function apply(){
+  const r=document.documentElement.style;
+  r.setProperty("--font",$("font").value);
+  r.setProperty("--size",$("size").value+"px");
+  r.setProperty("--lh",$("lh").value);
+  r.setProperty("--ls",$("ls").value+"em");
+  r.setProperty("--ws",$("ws").value+"em");
+  r.setProperty("--c0",$("c0").value);
+  r.setProperty("--c1",$("c1").value);
+  r.setProperty("--bg",$("bg").value);
+  try{ localStorage.setItem("silabes",JSON.stringify(
+    Object.fromEntries(["font","size","lh","ls","ws","c0","c1","bg"].map(i=>[i,$(i).value]).concat([["cont",$("cont").checked]])))); }catch(e){}
+}
+function load(s){
+  for(const i of ["font","size","lh","ls","ws","c0","c1","bg"]) if(s[i]!==undefined) $(i).value=s[i];
+  $("cont").checked=!!s.cont;
+}
+try{ const s=JSON.parse(localStorage.getItem("silabes")||"null"); if(s) load(s); }catch(e){}
+for(const i of ["font","size","lh","ls","ws","c0","c1","bg"]) $(i).addEventListener("input",apply);
+$("cont").addEventListener("change",()=>{apply();render();});
+$("reset").onclick=()=>{load(DEF);apply();render();};
+$("go").onclick=render;
+
+/* ---------- OCR ---------- */
+function cleanOCR(s){
+  return s.replace(/\r/g,"")
+          .replace(/(\p{L})-\n(\p{L})/gu,"$1$2")    // paraules partides a final de línia
+          .replace(/([^\n])\n(?!\n)/g,"$1 ")         // línies d'un mateix paràgraf
+          .replace(/[ \t]+/g," ")
+          .replace(/(\p{L})\.(?=l\p{L})/gu,"$1·")    // l.l → l·l (error habitual)
+          .trim();
+}
+async function onFile(e){
+  const f=e.target.files[0]; if(!f) return;
+  const pv=$("preview"); pv.src=URL.createObjectURL(f); pv.style.display="block";
+  const st=$("status"); $("go").disabled=true;
+  if(typeof Tesseract==="undefined"){ st.textContent="No s'ha pogut carregar l'OCR (cal connexió la primera vegada)."; $("go").disabled=false; return; }
+  try{
+    st.textContent="Llegint el text…";
+    const res=await Tesseract.recognize(f,$("lang").value,{
+      logger:m=>{ if(m.status) st.textContent=m.status+(m.progress?" "+Math.round(m.progress*100)+"%":""); }
+    });
+    $("txt").value=cleanOCR(res.data.text);
+    st.textContent="Fet. Revisa el text si cal i prem «Mostra».";
+    render();
+  }catch(err){ st.textContent="Error en l'OCR: "+err.message; }
+  $("go").disabled=false;
+  e.target.value="";
+}
+$("file").addEventListener("change",onFile);
+$("file2").addEventListener("change",onFile);
+
+apply(); render();
+</script>
+</body>
+</html>
