@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lector per síl·labes</title>
+<title>Lector per síl·labes (PaddleOCR)</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.0.6/css/pico.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Lexend:wght@400;600&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
 <style>
   /* OpenDyslexic: s'usa si és instal·lada, o amb el fitxer OpenDyslexic-Regular.woff2 al costat d'aquest HTML */
   @font-face{font-family:"OpenDyslexic";src:local("OpenDyslexic"),local("OpenDyslexic3"),local("OpenDyslexic Regular"),url("OpenDyslexic-Regular.woff2") format("woff2");}
@@ -38,6 +38,7 @@
   .btn{display:inline-flex;align-items:center;gap:.55rem;padding:.8rem 1.4rem;margin:0;border-radius:999px;
        background:var(--pico-primary-background);color:#fff;font-weight:600;cursor:pointer}
   .btn.alt{background:#e5e7eb;color:#111}
+  .btn.white{background:#fff;color:#1d4ed8;border:1px solid #c7d2fe}
   .ghost{margin:0;padding:.6rem 1.1rem;background:transparent;color:var(--pico-primary);border:1px solid var(--pico-primary);border-radius:999px}
   input[type=file]{display:none}
   .actions{margin-bottom:1rem}
@@ -98,18 +99,13 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         Fes una foto</label>
       <input id="file" type="file" accept="image/*" capture="environment">
+      <button id="writebtn" type="button" class="btn white">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+        Escriu un text</button>
 
       <!-- Amagats de moment (es poden mostrar més endavant treient l'atribut hidden) -->
       <label class="btn alt" for="file2" hidden>Tria una imatge (galeria o càmera)</label>
       <input id="file2" type="file" accept="image/*">
-      <label hidden>Idioma del text
-        <select id="lang">
-          <option value="cat">Català</option>
-          <option value="spa">Castellà</option>
-          <option value="cat+spa">Català + castellà</option>
-          <option value="eng">Anglès</option>
-        </select>
-      </label>
 
       <button id="reviewbtn" type="button" class="ghost" hidden>Revisa el text</button>
     </div>
@@ -175,7 +171,7 @@ function render(){
   out.textContent="";
   if(!text){
     const h=document.createElement("p"); h.className="hint";
-    h.textContent="Fes una foto d'un text i apareixerà aquí, dividit en síl·labes.";
+    h.textContent="Fes una foto o escriu un text i apareixerà aquí, dividit en síl·labes.";
     out.appendChild(h); return;
   }
   const cont=$("cont").checked;
@@ -236,6 +232,7 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape") toggleSettings(fal
 
 /* Revisar el text */
 $("reviewbtn").onclick=()=>{ $("review").hidden=false; $("reviewbtn").hidden=true; };
+$("writebtn").onclick=()=>{ $("review").hidden=false; $("reviewbtn").hidden=true; $("txt").focus(); };
 $("go").onclick=render;
 
 /* ---------- OCR ---------- */
@@ -247,64 +244,10 @@ function cleanOCR(s){
           .replace(/(\p{L})\.(?=l\p{L})/gu,"$1·")    // l.l → l·l (error habitual)
           .trim();
 }
-/* ---------- Imatge i OCR ---------- */
-// true = OCR sense diccionari (evita que canviï signes i paraules per les "més probables").
-// Si les paraules surten pitjor, posa-ho a false.
-const DICT_OFF=true;
-const NO_DICT={load_system_dawg:"0",load_freq_dawg:"0",load_punc_dawg:"0",
-               load_number_dawg:"0",load_unambig_dawg:"0",load_bigram_dawg:"0"};
-
-async function loadImage(f){
-  try{ return await createImageBitmap(f,{imageOrientation:"from-image"}); }
-  catch(e){ return await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=URL.createObjectURL(f);}); }
-}
-/* Mida adequada, gris i il·luminació uniforme */
-function prep(img){
-  const w0=img.naturalWidth||img.width, h0=img.naturalHeight||img.height;
-  const longest=Math.max(w0,h0);
-  const s=longest<2000?Math.min(3,2000/longest):(longest>2600?2600/longest:1);
-  const W=Math.round(w0*s), H=Math.round(h0*s);
-  const c=document.createElement("canvas"); c.width=W; c.height=H;
-  const g=c.getContext("2d",{willReadFrequently:true});
-  g.imageSmoothingQuality="high"; g.fillStyle="#fff"; g.fillRect(0,0,W,H);
-  g.drawImage(img,0,0,W,H);
-  const im=g.getImageData(0,0,W,H), d=im.data, n=W*H;
-  const gray=new Uint8Array(n);
-  for(let i=0;i<n;i++) gray[i]=(d[4*i]*0.299+d[4*i+1]*0.587+d[4*i+2]*0.114)|0;
-  const I=new Uint32Array((W+1)*(H+1));
-  for(let y=1;y<=H;y++){ let row=0;
-    for(let x=1;x<=W;x++){ row+=gray[(y-1)*W+x-1]; I[y*(W+1)+x]=I[(y-1)*(W+1)+x]+row; } }
-  const R=Math.max(12,Math.round(W/30));
-  for(let y=0;y<H;y++){
-    const y0=Math.max(0,y-R), y1=Math.min(H,y+R+1);
-    for(let x=0;x<W;x++){
-      const x0=Math.max(0,x-R), x1=Math.min(W,x+R+1);
-      const mean=(I[y1*(W+1)+x1]-I[y0*(W+1)+x1]-I[y1*(W+1)+x0]+I[y0*(W+1)+x0])/((x1-x0)*(y1-y0));
-      let v=gray[y*W+x]/(mean+1)*210;
-      v=(v-60)*1.7; v=v<0?0:v>255?255:v;              // contrast suau: conserva traços fins (? ! , .)
-      const o=4*(y*W+x); d[o]=d[o+1]=d[o+2]=v; d[o+3]=255;
-    }
-  }
-  g.putImageData(im,0,0);
-  return c;
-}
 function goodLine(l){
   const t=(l.text||"").trim(); if(!t) return false;
   const flat=t.replace(/\s/g,""), letters=(t.match(/[\p{L}\p{N}]/gu)||[]).length;
   return l.confidence>=50 && letters/flat.length>=0.6;
-}
-/* Text d'una línia: si l'última lletra d'una paraula és dubtosa (l I i 1 | 7 2) i l'OCR
-   tenia ? o ! com a alternativa plausible, s'hi posa el signe */
-function lineText(l){
-  if(!l.words||!l.words.length) return l.text;
-  return l.words.map(w=>{
-    const sy=w.symbols, last=sy&&sy[sy.length-1];
-    if(last&&last.choices&&/^[lIi1|72]$/.test(last.text)){
-      const alt=last.choices.find(c=>(/^[?!]$/).test(c.text)&&c.confidence>=last.confidence*0.35);
-      if(alt) return w.text.slice(0,-last.text.length)+alt.text;
-    }
-    return w.text;
-  }).join(" ");
 }
 /* Uneix línies: només hi ha salt quan la frase acaba amb puntuació final */
 function joinLines(lines){
@@ -342,24 +285,225 @@ function fixText(s,lang){
   return s;
 }
 
+/* ===== PaddleOCR (PP-OCR, ONNX) – detecció DB + reconeixement CTC, en JS pur ===== */
+const PPOCR=(function(){
+  const DET_MAX=1280, DET_THRESH=0.3, BOX_THRESH=0.6, UNCLIP=1.6, REC_H=48;
+  const cfg={mean:[0.485,0.456,0.406],std:[0.229,0.224,0.225]};   // el model espera l'ordre BGR (com OpenCV)
+
+  function resizeRGBA(img,dw,dh){
+    const s=img.data, sw=img.width, sh=img.height, d=new Uint8ClampedArray(dw*dh*4);
+    const xr=sw/dw, yr=sh/dh;
+    for(let y=0;y<dh;y++){
+      const fy=Math.max(0,(y+.5)*yr-.5), y0=Math.min(sh-1,fy|0), y1=Math.min(sh-1,y0+1), wy=fy-y0;
+      for(let x=0;x<dw;x++){
+        const fx=Math.max(0,(x+.5)*xr-.5), x0=Math.min(sw-1,fx|0), x1=Math.min(sw-1,x0+1), wx=fx-x0;
+        const a=(y0*sw+x0)*4,b=(y0*sw+x1)*4,c=(y1*sw+x0)*4,e=(y1*sw+x1)*4,o=(y*dw+x)*4;
+        for(let k=0;k<3;k++){
+          const t=s[a+k]*(1-wx)+s[b+k]*wx, u=s[c+k]*(1-wx)+s[e+k]*wx;
+          d[o+k]=t*(1-wy)+u*wy;
+        }
+        d[o+3]=255;
+      }
+    }
+    return {data:d,width:dw,height:dh};
+  }
+
+  function detInput(img){
+    const r=Math.min(1,DET_MAX/Math.max(img.width,img.height));
+    const w=Math.max(32,Math.round(img.width*r/32)*32), h=Math.max(32,Math.round(img.height*r/32)*32);
+    const rs=resizeRGBA(img,w,h), n=w*h, t=new Float32Array(3*n), d=rs.data;
+    for(let i=0;i<n;i++){
+      for(let c=0;c<3;c++) t[c*n+i]=(d[i*4+(2-c)]/255-cfg.mean[c])/cfg.std[c];   // c=0 → B
+    }
+    return {tensor:t,w,h};
+  }
+
+  /* Components connexes del mapa de probabilitat → rectangles (rotats) de línies de text */
+  function findBoxes(prob,w,h){
+    const N=w*h, lab=new Int32Array(N), stack=new Int32Array(N), comps=[];
+    let nl=0;
+    for(let i=0;i<N;i++){
+      if(prob[i]<=DET_THRESH||lab[i]) continue;
+      const id=++nl; let sp=0; stack[sp++]=i; lab[i]=id;
+      let n=0,sx=0,sy=0,sxx=0,syy=0,sxy=0,ps=0;
+      while(sp){
+        const p=stack[--sp], x=p%w, y=(p-x)/w;
+        n++; sx+=x; sy+=y; sxx+=x*x; syy+=y*y; sxy+=x*y; ps+=prob[p];
+        for(let dy=-1;dy<=1;dy++){ const yy=y+dy; if(yy<0||yy>=h) continue;
+          for(let dx=-1;dx<=1;dx++){ const xx=x+dx; if(xx<0||xx>=w) continue;
+            const q=yy*w+xx; if(!lab[q]&&prob[q]>DET_THRESH){ lab[q]=id; stack[sp++]=q; } } }
+      }
+      const mx=sx/n,my=sy/n,cxx=sxx/n-mx*mx,cyy=syy/n-my*my,cxy=sxy/n-mx*my;
+      let th=0.5*Math.atan2(2*cxy,cxx-cyy);
+      const tmp=Math.sqrt(((cxx-cyy)/2)**2+cxy*cxy), l1=(cxx+cyy)/2+tmp, l2=Math.max(1e-6,(cxx+cyy)/2-tmp);
+      if(Math.sqrt(l1/l2)<1.8||Math.abs(th)>Math.PI/4) th=0;
+      comps.push({n,score:ps/n,th,cos:Math.cos(th),sin:Math.sin(th),
+                  umin:1e9,umax:-1e9,vmin:1e9,vmax:-1e9});
+    }
+    for(let i=0;i<N;i++){
+      const l=lab[i]; if(!l) continue;
+      const c=comps[l-1], x=i%w, y=(i-x)/w, u=x*c.cos+y*c.sin, v=-x*c.sin+y*c.cos;
+      if(u<c.umin)c.umin=u; if(u>c.umax)c.umax=u; if(v<c.vmin)c.vmin=v; if(v>c.vmax)c.vmax=v;
+    }
+    const boxes=[];
+    for(const c of comps){
+      if(c.n<30||c.score<BOX_THRESH) continue;
+      const bw=c.umax-c.umin+1, bh=c.vmax-c.vmin+1;
+      if(Math.min(bw,bh)<4) continue;
+      const d=bw*bh*UNCLIP/(2*(bw+bh));
+      boxes.push({th:c.th,cos:c.cos,sin:c.sin,umin:c.umin-d,umax:c.umax+d+1,vmin:c.vmin-d,vmax:c.vmax+d+1});
+    }
+    return boxes;
+  }
+
+  /* Retalla (i endreça) una línia a alçada 48 i la deixa com a tensor [3,48,W] */
+  function cropInput(img,b,sx,sy){
+    const bw=b.umax-b.umin, bh=b.vmax-b.vmin;
+    const H=REC_H, W=Math.min(2400,Math.max(16,Math.round(H*bw/bh)));
+    const out=new Float32Array(3*H*W), s=img.data, iw=img.width, ih=img.height, HW=H*W;
+    for(let y=0;y<H;y++){
+      const v=b.vmin+(y+.5)/H*bh;
+      for(let x=0;x<W;x++){
+        const u=b.umin+(x+.5)/W*bw;
+        let px=(u*b.cos-v*b.sin)*sx-.5, py=(u*b.sin+v*b.cos)*sy-.5;
+        px=Math.min(iw-1,Math.max(0,px)); py=Math.min(ih-1,Math.max(0,py));
+        const x0=px|0,y0=py|0,x1=Math.min(iw-1,x0+1),y1=Math.min(ih-1,y0+1),wx=px-x0,wy=py-y0;
+        const a=(y0*iw+x0)*4,bb=(y0*iw+x1)*4,c=(y1*iw+x0)*4,e=(y1*iw+x1)*4, o=y*W+x;
+        for(let k=0;k<3;k++){
+          const val=(s[a+k]*(1-wx)+s[bb+k]*wx)*(1-wy)+(s[c+k]*(1-wx)+s[e+k]*wx)*wy;
+          out[(2-k)*HW+o]=(val/255-.5)/.5;                         // k=0 (R) → canal 2; canal 0 = B
+        }
+      }
+    }
+    return {tensor:out,W,H};
+  }
+
+  function ctcDecode(data,T,C,chars){
+    let text="",conf=0,cnt=0,prev=0;
+    for(let t=0;t<T;t++){
+      let best=0,bv=-1e30; const o=t*C;
+      for(let c=0;c<C;c++){ const v=data[o+c]; if(v>bv){bv=v;best=c;} }
+      if(best!==0&&best!==prev&&best<chars.length){ text+=chars[best]; conf+=bv; cnt++; }
+      prev=best;
+    }
+    return {text,conf:cnt?conf/cnt:0};
+  }
+
+  /* img: {data:Uint8ClampedArray RGBA,width,height}. Retorna línies [{text,conf}] en ordre de lectura */
+  async function recognize(ort,detSess,recSess,dict,img,onProgress){
+    const di=detInput(img);
+    const dout=await detSess.run({[detSess.inputNames[0]]:new ort.Tensor("float32",di.tensor,[1,3,di.h,di.w])});
+    const prob=dout[detSess.outputNames[0]].data;
+    const boxes=findBoxes(prob,di.w,di.h);
+    const sx=img.width/di.w, sy=img.height/di.h, items=[];
+    let k=0;
+    for(const b of boxes){
+      if(onProgress) onProgress(++k,boxes.length);
+      const ci=cropInput(img,b,sx,sy);
+      const r=await recSess.run({[recSess.inputNames[0]]:new ort.Tensor("float32",ci.tensor,[1,3,ci.H,ci.W])});
+      const o=r[recSess.outputNames[0]], T=o.dims[1], C=o.dims[2];
+      const chars=["blank",...dict]; if(C===dict.length+2) chars.push(" ");
+      const res=ctcDecode(o.data,T,C,chars);
+      if(!res.text.trim()) continue;
+      const cx=((b.umin+b.umax)/2*b.cos-(b.vmin+b.vmax)/2*b.sin)*sx;
+      const cy=((b.umin+b.umax)/2*b.sin+(b.vmin+b.vmax)/2*b.cos)*sy;
+      items.push({text:res.text.trim(),conf:res.conf,cx,cy,h:(b.vmax-b.vmin)*sy});
+    }
+    /* ordre de lectura: agrupa per files i dins la fila d'esquerra a dreta */
+    items.sort((a,b)=>a.cy-b.cy);
+    const rows=[];
+    for(const it of items){
+      const row=rows.find(r=>Math.abs(it.cy-r.cy)<=0.5*Math.min(it.h,r.h));
+      if(row){ row.items.push(it); row.cy=row.items.reduce((s,i)=>s+i.cy,0)/row.items.length; row.h=Math.min(row.h,it.h); }
+      else rows.push({cy:it.cy,h:it.h,items:[it]});
+    }
+    rows.sort((a,b)=>a.cy-b.cy);
+    return rows.map(r=>{
+      r.items.sort((a,b)=>a.cx-b.cx);
+      const len=r.items.reduce((s,i)=>s+i.text.length,0)||1;
+      return {text:r.items.map(i=>i.text).join(" "),
+              conf:r.items.reduce((s,i)=>s+i.conf*i.text.length,0)/len};
+    });
+  }
+  return {recognize,findBoxes,detInput,resizeRGBA,cfg};
+})();
+
+/* ---------- Motor PaddleOCR ---------- */
+// Els models es busquen primer a la carpeta «models/» al costat d'aquest HTML i, si no hi són,
+// es baixen (un cop) del mirall públic de Hugging Face i es guarden al navegador.
+const HF="https://huggingface.co/snowfluke/ppu-paddle-ocr-models/resolve/main/";
+const ORT_VER="1.20.1";
+const MODELS={
+  det :{label:"model de detecció",local:"models/PP-OCRv5_mobile_det_infer.onnx",remote:HF+"detection/PP-OCRv5_mobile_det_infer.onnx"},
+  rec :{label:"model de lectura",local:"models/latin_PP-OCRv5_mobile_rec_infer.onnx",remote:HF+"recognition/multi/latin/v5/latin_PP-OCRv5_mobile_rec_infer.onnx"},
+  dict:{label:"diccionari",local:"models/ppocrv5_latin_dict.txt",remote:HF+"recognition/multi/latin/v5/ppocrv5_latin_dict.txt"}
+};
+async function fetchBytes(m,minSize){
+  const st=$("status");
+  let cache=null; try{ cache=await caches.open("lector-models-v1"); }catch(e){}
+  for(const url of [m.local,m.remote]){
+    try{
+      let r=cache?await cache.match(url):null;
+      if(!r){
+        r=await fetch(url); if(!r.ok) continue;
+        if(cache){ try{ await cache.put(url,r.clone()); }catch(e){} }
+      }
+      const len=+r.headers.get("content-length")||0, rd=r.body.getReader(), parts=[]; let got=0;
+      for(;;){
+        const {done,value}=await rd.read(); if(done) break;
+        parts.push(value); got+=value.length;
+        if(len) st.textContent="Baixant el "+m.label+" (només la primera vegada)… "+Math.round(got/len*100)+"%";
+      }
+      const buf=new Uint8Array(got); let o=0; for(const p of parts){ buf.set(p,o); o+=p.length; }
+      if(got<minSize) continue;                       // p. ex. un fitxer «punter» de Git LFS
+      return buf;
+    }catch(e){}
+  }
+  throw new Error("No s'ha pogut obtenir el "+m.label+".");
+}
+let enginePromise=null;
+function getEngine(){
+  if(!enginePromise) enginePromise=(async()=>{
+    if(typeof ort==="undefined") throw new Error("No s'ha pogut carregar ONNX Runtime (cal connexió).");
+    ort.env.wasm.wasmPaths="https://cdn.jsdelivr.net/npm/onnxruntime-web@"+ORT_VER+"/dist/";
+    ort.env.wasm.numThreads=1;
+    const detB=await fetchBytes(MODELS.det,1e6), recB=await fetchBytes(MODELS.rec,1e6), dicB=await fetchBytes(MODELS.dict,1000);
+    $("status").textContent="Preparant el motor de lectura…";
+    const opts={executionProviders:["wasm"],graphOptimizationLevel:"all"};
+    const det=await ort.InferenceSession.create(detB,opts), rec=await ort.InferenceSession.create(recB,opts);
+    const lines=new TextDecoder().decode(dicB).split("\n").map(x=>x.replace(/\r$/,""));
+    if(lines.length&&lines[lines.length-1]==="") lines.pop();
+    return {det,rec,dict:lines.map(x=>x===""?" ":x)};
+  })().catch(e=>{ enginePromise=null; throw e; });
+  return enginePromise;
+}
+
+async function loadImage(f){
+  try{ return await createImageBitmap(f,{imageOrientation:"from-image"}); }
+  catch(e){ return await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=URL.createObjectURL(f);}); }
+}
+function toRGBA(img){
+  const w0=img.naturalWidth||img.width, h0=img.naturalHeight||img.height, r=Math.min(1,2400/Math.max(w0,h0));
+  const c=document.createElement("canvas"); c.width=Math.round(w0*r); c.height=Math.round(h0*r);
+  const g=c.getContext("2d",{willReadFrequently:true});
+  g.fillStyle="#fff"; g.fillRect(0,0,c.width,c.height); g.drawImage(img,0,0,c.width,c.height);
+  const d=g.getImageData(0,0,c.width,c.height);
+  return {data:d.data,width:c.width,height:c.height};
+}
+
 async function onFile(e){
   const f=e.target.files[0]; if(!f) return;
   const st=$("status");
-  if(typeof Tesseract==="undefined"){ st.textContent="No s'ha pogut carregar l'OCR (cal connexió la primera vegada)."; return; }
   try{
     st.textContent="Preparant la imatge…";
-    const canvas=prep(await loadImage(f));
-    const worker=await Tesseract.createWorker($("lang").value,1,{
-      logger:m=>{ st.textContent=(m.status==="recognizing text")?"Llegint el text… "+Math.round((m.progress||0)*100)+"%":"Preparant…"; } },
-      DICT_OFF?NO_DICT:{});
-    await worker.setParameters({tessedit_pageseg_mode:"3",preserve_interword_spaces:"1",user_defined_dpi:"300"});
-    const {data}=await worker.recognize(canvas);
-    await worker.terminate();
-    let lines=[];
-    if(data.paragraphs&&data.paragraphs.length)
-      lines=data.paragraphs.flatMap(p=>(p.lines||[]).filter(goodLine).map(lineText));
-    if(!lines.length) lines=(data.text||"").split("\n");
-    $("txt").value=fixText(cleanOCR(joinLines(lines)),$("lang").value);
+    const img=toRGBA(await loadImage(f));
+    const eng=await getEngine();
+    st.textContent="Llegint el text…";
+    await new Promise(r=>setTimeout(r,30));
+    const lines=await PPOCR.recognize(ort,eng.det,eng.rec,eng.dict,img,(k,n)=>{ st.textContent="Llegint el text… "+k+"/"+n; });
+    const good=lines.filter(l=>goodLine({text:l.text,confidence:l.conf*100})).map(l=>l.text);
+    const use=good.length?good:lines.map(l=>l.text);
+    $("txt").value=fixText(cleanOCR(joinLines(use)),"cat");
     render();
     st.textContent="";
     $("review").hidden=true; $("reviewbtn").hidden=false;
