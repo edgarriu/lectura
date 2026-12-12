@@ -213,7 +213,7 @@ function prep(img){
   const W=Math.round(w0*s), H=Math.round(h0*s);
   const c=document.createElement("canvas"); c.width=W; c.height=H;
   const g=c.getContext("2d",{willReadFrequently:true});
-  g.fillStyle="#fff"; g.fillRect(0,0,W,H);
+  g.imageSmoothingQuality="high"; g.fillStyle="#fff"; g.fillRect(0,0,W,H);
   g.drawImage(img,0,0,W,H);
   const im=g.getImageData(0,0,W,H), d=im.data, n=W*H;
   const gray=new Uint8Array(n);
@@ -240,11 +240,35 @@ function goodLine(l){
   const flat=t.replace(/\s/g,""), letters=(t.match(/[\p{L}\p{N}]/gu)||[]).length;
   return l.confidence>=50 && letters/flat.length>=0.6;
 }
-/* Retocs de signes d'errors típics de l'OCR */
-function fixSymbols(s){
-  return s.replace(/(\p{L})\|(?=\s|$)/gu,"$1!")      // hola| → hola!
-          .replace(/\s+([?!,.;:])/g,"$1")             // espai abans del signe
-          .replace(/([?!])(?=\p{L})/gu,"$1 ");        // espai després del signe
+/* Uneix línies: només hi ha salt quan la frase acaba amb puntuació final */
+function joinLines(lines){
+  const out=[]; let cur="";
+  for(const raw of lines){
+    const l=raw.trim().replace(/(\p{L})\|$/u,"$1!").replace(/(\p{Ll})7$/u,"$1?"); if(!l) continue;
+    if(/\p{L}-$/u.test(cur)) cur=cur.slice(0,-1)+l;        // paraula partida amb guionet
+    else cur+=(cur?" ":"")+l;
+    if(/[.?!…:»”"]$/.test(l)){ out.push(cur); cur=""; }
+  }
+  if(cur) out.push(cur);
+  return out.join("\n\n");
+}
+/* Retocs d'errors típics de l'OCR: signes, i/l/I soltes, majúscules */
+function fixText(s,lang){
+  s=s.replace(/(\p{Ll})7(?=\s|$|[,.;:])/gu,"$1?")            // estàs7 → estàs?
+     .replace(/(\p{Ll})[I|1](?=\s|$|[,.;:])/gu,"$1!")         // hola| / holaI → hola!
+     .replace(/\s+([?!,.;:])/g,"$1")                          // sense espai abans del signe
+     .replace(/([?!])(?=\p{L})/gu,"$1 ");                     // espai després de ? !
+  if(lang!=="eng"){                                           // la conjunció «i» mal llegida
+    s=s.replace(/(\S+\s+)([Il|])(?=\s|[,.;:?!]|$)/gu,(m,pre,c)=>
+        (c==="I"&&/^\p{Lu}/u.test(pre.trim()))?m:pre+"i")
+     .replace(/^[l|](?=\s)/,"I");
+  }
+  s=s.replace(/(?<!\p{L})(\p{Ll}+\p{Lu}\p{L}*)(?!\p{L})/gu,w=>w.toLowerCase())                 // mEs → mes
+     .replace(/(?<!\p{L})(\p{Lu})(\p{Lu}+)(?=\p{Ll})(?!s(?!\p{L}))/gu,(m,a,b)=>a+b.toLowerCase()); // EScola → Escola
+  const ABR=new Set(["sr","sra","dr","dra","pàg","pag","núm","etc","ex","av","tel","art","vol","st","sta","cia"]);
+  s=s.replace(/(^|[?!…]\s+|\n\n|(\p{L}+)\.\s+)(["«“]?)(\p{Ll})/gu,(m,a,w,q,c)=>
+      (w&&(w.length<2||ABR.has(w.toLowerCase())))?m:a+q+c.toUpperCase());   // majúscula inicial de frase
+  return s;
 }
 
 async function onFile(e){
@@ -260,12 +284,11 @@ async function onFile(e){
     await worker.setParameters({tessedit_pageseg_mode:"3",preserve_interword_spaces:"1",user_defined_dpi:"300"});
     const {data}=await worker.recognize(canvas);
     await worker.terminate();
-    let text=data.text||"";
-    if(data.paragraphs&&data.paragraphs.length){
-      const ps=data.paragraphs.map(p=>(p.lines||[]).filter(goodLine).map(l=>l.text.trim()).join("\n")).filter(Boolean);
-      if(ps.length) text=ps.join("\n\n");
-    }
-    $("txt").value=fixSymbols(cleanOCR(text));
+    let lines=[];
+    if(data.paragraphs&&data.paragraphs.length)
+      lines=data.paragraphs.flatMap(p=>(p.lines||[]).filter(goodLine).map(l=>l.text));
+    if(!lines.length) lines=(data.text||"").split("\n");
+    $("txt").value=fixText(cleanOCR(joinLines(lines)),$("lang").value);
     st.textContent="Fet. Revisa el text si cal (pots editar-lo).";
     render();
   }catch(err){ st.textContent="Error en l'OCR: "+err.message; }
