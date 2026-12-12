@@ -12,12 +12,14 @@
 <style>
   /* OpenDyslexic: s'usa si és instal·lada, o amb el fitxer OpenDyslexic-Regular.woff2 al costat d'aquest HTML */
   @font-face{font-family:"OpenDyslexic";src:local("OpenDyslexic"),local("OpenDyslexic3"),local("OpenDyslexic Regular"),url("OpenDyslexic-Regular.woff2") format("woff2");}
-  :root{--bg:#fffbe8;--c0:#000000;--c1:#1d4ed8;--size:28px;--lh:1.9;--ls:-0.1em;--ws:0.25em;
+  :root{--bg:#fffbe8;--c0:#000000;--c1:#1d4ed8;--size:28px;--lh:1.9;--ls:-0.15em;--ws:0.25em;
         --font:"OpenDyslexic",Verdana,sans-serif;}
   [hidden]{display:none!important}
-  body{background:#f4f1ea;color:#1f2937}
+  :root{--pico-background-color:#f4f1ea;background-color:#f4f1ea}
+  body{background:#f4f1ea;color:#1f2937;min-height:100vh;min-height:100dvh}
+  body > header.top{padding-block:0}
   .top{background:#fff;border-bottom:1px solid #e7e2d6;position:sticky;top:0;z-index:20}
-  .bar{max-width:1000px;margin:0 auto;padding:.35rem 1rem;display:flex;align-items:center;justify-content:space-between;position:relative}
+  .bar{max-width:1000px;margin:0 auto;padding:.3rem 1rem;display:flex;align-items:center;justify-content:space-between;position:relative}
   .top h1{margin:0;font-size:1.3rem;font-weight:700;letter-spacing:-.01em;color:#000}
     .iconbtn{width:38px;height:38px;padding:0;margin:0;border-radius:50%;display:grid;place-items:center;
            background:#fff;color:#334155;border:1px solid #d9d4c7}
@@ -75,7 +77,7 @@
       <label for="lh">Espai entre línies <output id="lh-v"></output>
         <input id="lh" type="range" min="1.2" max="3" step="0.1" value="1.9"></label>
       <label for="ls">Espai entre lletres <output id="ls-v"></output>
-        <input id="ls" type="range" min="-0.1" max="0.25" step="0.01" value="-0.1"></label>
+        <input id="ls" type="range" min="-0.3" max="0.25" step="0.01" value="-0.15"></label>
       <label for="ws">Espai entre paraules <output id="ws-v"></output>
         <input id="ws" type="range" min="0" max="1" step="0.05" value="0.25"></label>
       <div class="colors">
@@ -201,7 +203,7 @@ function render(){
 
 /* ---------- Opcions ---------- */
 const IDS=["font","size","lh","ls","ws","c0","c1","bg"];
-const DEF={font:'"OpenDyslexic",Verdana,sans-serif',size:28,lh:1.9,ls:-0.1,ws:0.25,c0:"#000000",c1:"#1d4ed8",bg:"#fffbe8",cont:true};
+const DEF={font:'"OpenDyslexic",Verdana,sans-serif',size:28,lh:1.9,ls:-0.15,ws:0.25,c0:"#000000",c1:"#1d4ed8",bg:"#fffbe8",cont:true};
 function apply(){
   const r=document.documentElement.style, v=i=>$(i).value;
   r.setProperty("--font",v("font"));
@@ -212,7 +214,7 @@ function apply(){
   r.setProperty("--c0",v("c0")); r.setProperty("--c1",v("c1")); r.setProperty("--bg",v("bg"));
   $("size-v").textContent=v("size")+" px"; $("lh-v").textContent=v("lh");
   $("ls-v").textContent=v("ls")+" em";     $("ws-v").textContent=v("ws")+" em";
-  try{ localStorage.setItem("silabes3",JSON.stringify(
+  try{ localStorage.setItem("silabes4",JSON.stringify(
     Object.assign(Object.fromEntries(IDS.map(i=>[i,v(i)])),{cont:$("cont").checked}))); }catch(e){}
 }
 function load(s){
@@ -220,7 +222,7 @@ function load(s){
   $("cont").checked=s.cont!==false;
 }
 load(DEF);
-try{ const s=JSON.parse(localStorage.getItem("silabes3")||"null"); if(s) load(s); }catch(e){}
+try{ const s=JSON.parse(localStorage.getItem("silabes4")||"null"); if(s) load(s); }catch(e){}
 for(const i of IDS) $(i).addEventListener("input",apply);
 $("cont").addEventListener("change",()=>{apply();render();});
 $("reset").onclick=()=>{load(DEF);apply();render();};
@@ -318,6 +320,7 @@ function joinLines(lines){
 }
 /* Retocs d'errors típics de l'OCR: signes, i/l/I soltes, majúscules */
 function fixText(s,lang){
+  s=s.replace(/(?<!\p{L})([Ss])([oO])['’´`‘]([nN])(?!\p{L})/gu,(m,a,o,n)=>a+(o==="O"?"Ó":"ó")+n);   // so'n → són
   s=s.replace(/(\p{Ll})7(?=\s|$|[,.;:])/gu,"$1?")            // estàs7 → estàs?
      .replace(/(\p{Ll}{3})2(?=\s|$|[,.;:])/gu,"$1?")        // estàs2 → estàs? (no toca km2, m2)
      .replace(/(\p{Ll})[I|1](?=\s|$|[,.;:])/gu,"$1!")         // hola| / holaI → hola!
