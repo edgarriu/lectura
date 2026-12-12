@@ -34,6 +34,7 @@
   #out p{margin:0 0 1em}
   .s0{color:var(--c0)} .s1{color:var(--c1)}
   input[type=file]{display:none}
+  #crop{max-width:100%;display:block;border-radius:8px;border:1px solid #cbd5e1}
 </style>
 </head>
 <body>
@@ -53,7 +54,21 @@
           <option value="eng">Anglès</option>
         </select>
       </label>
-      <img id="preview" alt="Vista prèvia">
+    </div>
+    <div id="cropwrap" style="display:none;margin-top:10px">
+      <canvas id="crop"></canvas>
+      <div class="row" style="margin-top:8px">
+        <button id="read">📖 Llegeix el text</button>
+        <button class="sec" id="selbtn">✂️ Selecciona una zona</button>
+        <button class="sec" id="clearsel" style="display:none">Treu la selecció</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="inline"><input id="improve" type="checkbox" checked> Millora la imatge</label>
+        <label class="inline"><input id="skipjunk" type="checkbox" checked> Ignora zones dubtoses (dibuixos)</label>
+        <label class="inline">Disposició
+          <select id="psm"><option value="3">Automàtica</option><option value="6">Un sol bloc de text</option></select>
+        </label>
+      </div>
     </div>
     <div id="status"></div>
     <p style="margin:10px 0 4px;font-size:.9rem">Text (pots escriure'l, enganxar-lo o corregir el que ha llegit l'OCR):</p>
@@ -195,25 +210,113 @@ function cleanOCR(s){
           .replace(/(\p{L})\.(?=l\p{L})/gu,"$1·")    // l.l → l·l (error habitual)
           .trim();
 }
-async function onFile(e){
-  const f=e.target.files[0]; if(!f) return;
-  const pv=$("preview"); pv.src=URL.createObjectURL(f); pv.style.display="block";
-  const st=$("status"); $("go").disabled=true;
-  if(typeof Tesseract==="undefined"){ st.textContent="No s'ha pogut carregar l'OCR (cal connexió la primera vegada)."; $("go").disabled=false; return; }
+/* ---------- Imatge, selecció de zona i OCR ---------- */
+let src=null, sel=null, selecting=false, drag=null;
+const cv=$("crop"), cx=cv.getContext("2d");
+const dim=o=>({w:o.naturalWidth||o.width, h:o.naturalHeight||o.height});
+
+async function loadImage(f){
+  try{ src=await createImageBitmap(f,{imageOrientation:"from-image"}); }
+  catch(e){ src=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=URL.createObjectURL(f);}); }
+  sel=null; $("clearsel").style.display="none";
+  $("cropwrap").style.display="block"; drawCrop();
+}
+function drawCrop(){
+  if(!src) return;
+  const d=dim(src), cw=Math.min($("cropwrap").clientWidth||800,900), k=cw/d.w;
+  cv.width=cw; cv.height=Math.round(d.h*k);
+  cx.drawImage(src,0,0,cv.width,cv.height);
+  if(sel){
+    const x=sel.x*k,y=sel.y*k,w=sel.w*k,h=sel.h*k;
+    cx.fillStyle="rgba(0,0,0,.45)"; cx.fillRect(0,0,cv.width,cv.height);
+    cx.drawImage(src,sel.x,sel.y,sel.w,sel.h,x,y,w,h);
+    cx.strokeStyle="#1d4ed8"; cx.lineWidth=3; cx.strokeRect(x,y,w,h);
+  }
+}
+const pt=e=>{const b=cv.getBoundingClientRect(),d=dim(src);
+  return {x:Math.max(0,Math.min(d.w,(e.clientX-b.left)/b.width*d.w)),
+          y:Math.max(0,Math.min(d.h,(e.clientY-b.top)/b.height*d.h))};};
+cv.addEventListener("pointerdown",e=>{ if(!selecting||!src) return; drag=pt(e); cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointermove",e=>{ if(!drag) return; const p=pt(e);
+  sel={x:Math.min(drag.x,p.x),y:Math.min(drag.y,p.y),w:Math.abs(p.x-drag.x),h:Math.abs(p.y-drag.y)}; drawCrop(); });
+cv.addEventListener("pointerup",()=>{ if(!drag) return; drag=null;
+  if(sel&&(sel.w<30||sel.h<30)) sel=null; drawCrop(); $("clearsel").style.display=sel?"":"none"; });
+$("selbtn").onclick=()=>{ selecting=!selecting;
+  cv.style.touchAction=selecting?"none":"auto"; cv.style.cursor=selecting?"crosshair":"default";
+  $("selbtn").textContent=selecting?"✋ Deixa de seleccionar":"✂️ Selecciona una zona"; };
+$("clearsel").onclick=()=>{ sel=null; drawCrop(); $("clearsel").style.display="none"; };
+
+/* Preparació de la imatge: mida adequada, gris i il·luminació uniforme */
+function prep(srcImg,r,improve){
+  const longest=Math.max(r.w,r.h);
+  const s=longest<1600?Math.min(3,1600/longest):(longest>2400?2400/longest:1);
+  const W=Math.round(r.w*s), H=Math.round(r.h*s);
+  const c=document.createElement("canvas"); c.width=W; c.height=H;
+  const g=c.getContext("2d",{willReadFrequently:true});
+  g.fillStyle="#fff"; g.fillRect(0,0,W,H);
+  g.drawImage(srcImg,r.x,r.y,r.w,r.h,0,0,W,H);
+  if(!improve) return c;
+  const im=g.getImageData(0,0,W,H), d=im.data, n=W*H;
+  const gray=new Uint8Array(n);
+  for(let i=0;i<n;i++) gray[i]=(d[4*i]*0.299+d[4*i+1]*0.587+d[4*i+2]*0.114)|0;
+  const I=new Uint32Array((W+1)*(H+1));                 // imatge integral
+  for(let y=1;y<=H;y++){ let row=0;
+    for(let x=1;x<=W;x++){ row+=gray[(y-1)*W+x-1]; I[y*(W+1)+x]=I[(y-1)*(W+1)+x]+row; } }
+  const R=Math.max(12,Math.round(W/30));
+  for(let y=0;y<H;y++){
+    const y0=Math.max(0,y-R), y1=Math.min(H,y+R+1);
+    for(let x=0;x<W;x++){
+      const x0=Math.max(0,x-R), x1=Math.min(W,x+R+1);
+      const mean=(I[y1*(W+1)+x1]-I[y0*(W+1)+x1]-I[y1*(W+1)+x0]+I[y0*(W+1)+x0])/((x1-x0)*(y1-y0));
+      let v=gray[y*W+x]/(mean+1)*210;                    // treu ombres i degradats de llum
+      v=(v-100)*2.3; v=v<0?0:v>255?255:v;
+      const o=4*(y*W+x); d[o]=d[o+1]=d[o+2]=v; d[o+3]=255;
+    }
+  }
+  g.putImageData(im,0,0);
+  return c;
+}
+function goodLine(l){
+  const t=(l.text||"").trim(); if(!t) return false;
+  const flat=t.replace(/\s/g,""), letters=(t.match(/[\p{L}\p{N}]/gu)||[]).length;
+  return l.confidence>=50 && letters/flat.length>=0.6;
+}
+
+async function runOCR(){
+  const st=$("status"); if(!src) return;
+  if(typeof Tesseract==="undefined"){ st.textContent="No s'ha pogut carregar l'OCR (cal connexió la primera vegada)."; return; }
+  $("read").disabled=true; $("go").disabled=true;
   try{
-    st.textContent="Llegint el text…";
-    const res=await Tesseract.recognize(f,$("lang").value,{
-      logger:m=>{ if(m.status) st.textContent=m.status+(m.progress?" "+Math.round(m.progress*100)+"%":""); }
-    });
-    $("txt").value=cleanOCR(res.data.text);
-    st.textContent="Fet. Revisa el text si cal i prem «Mostra».";
+    const d=dim(src), r=sel||{x:0,y:0,w:d.w,h:d.h};
+    st.textContent="Preparant la imatge…";
+    const canvas=prep(src,r,$("improve").checked);
+    const worker=await Tesseract.createWorker($("lang").value,1,{
+      logger:m=>{ if(m.status) st.textContent=m.status+(m.progress?" "+Math.round(m.progress*100)+"%":""); } });
+    await worker.setParameters({tessedit_pageseg_mode:$("psm").value,preserve_interword_spaces:"1",user_defined_dpi:"300"});
+    const {data}=await worker.recognize(canvas);
+    await worker.terminate();
+    let text=data.text||"";
+    if($("skipjunk").checked && data.paragraphs && data.paragraphs.length){
+      const ps=data.paragraphs.map(p=>(p.lines||[]).filter(goodLine).map(l=>l.text.trim()).join("\n")).filter(Boolean);
+      if(ps.length) text=ps.join("\n\n");
+    }
+    $("txt").value=cleanOCR(text);
+    st.textContent="Fet. Revisa el text si cal (pots editar-lo).";
     render();
   }catch(err){ st.textContent="Error en l'OCR: "+err.message; }
-  $("go").disabled=false;
+  $("read").disabled=false; $("go").disabled=false;
+}
+async function onFile(e){
+  const f=e.target.files[0]; if(!f) return;
+  $("status").textContent="Carregant la imatge…";
+  try{ await loadImage(f); $("status").textContent="Imatge carregada. Pots seleccionar una zona (✂️) o llegir-ho tot."; }
+  catch(err){ $("status").textContent="No s'ha pogut obrir la imatge."; }
   e.target.value="";
 }
 $("file").addEventListener("change",onFile);
 $("file2").addEventListener("change",onFile);
+$("read").onclick=runOCR;
+window.addEventListener("resize",drawCrop);
 
 apply(); render();
 </script>
