@@ -41,7 +41,9 @@
 <main>
   <section class="panel">
     <div class="row">
-      <label class="btn" for="file">📷 Fes una foto / tria imatge</label>
+      <label class="btn" for="file2">🖼️ Tria una imatge (galeria o càmera)</label>
+      <input id="file2" type="file" accept="image/*">
+      <label class="btn sec" for="file" style="background:#e5e7eb;color:#111">📷 Càmera directa</label>
       <input id="file" type="file" accept="image/*" capture="environment">
       <label>Idioma del text
         <select id="lang">
@@ -193,7 +195,7 @@ function cleanOCR(s){
           .replace(/(\p{L})\.(?=l\p{L})/gu,"$1·")    // l.l → l·l (error habitual)
           .trim();
 }
-$("file").addEventListener("change",async e=>{
+async function onFile(e){
   const f=e.target.files[0]; if(!f) return;
   const pv=$("preview"); pv.src=URL.createObjectURL(f); pv.style.display="block";
   const st=$("status"); $("go").disabled=true;
@@ -208,7 +210,10 @@ $("file").addEventListener("change",async e=>{
     render();
   }catch(err){ st.textContent="Error en l'OCR: "+err.message; }
   $("go").disabled=false;
-});
+  e.target.value="";
+}
+$("file").addEventListener("change",onFile);
+$("file2").addEventListener("change",onFile);
 
 apply(); render();
 </script>
