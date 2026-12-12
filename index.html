@@ -12,18 +12,17 @@
 <style>
   /* OpenDyslexic: s'usa si és instal·lada, o amb el fitxer OpenDyslexic-Regular.woff2 al costat d'aquest HTML */
   @font-face{font-family:"OpenDyslexic";src:local("OpenDyslexic"),local("OpenDyslexic3"),local("OpenDyslexic Regular"),url("OpenDyslexic-Regular.woff2") format("woff2");}
-  :root{--bg:#fffbe8;--c0:#000000;--c1:#1d4ed8;--size:28px;--lh:-2px;--ls:0.04em;--ws:0.25em;
+  :root{--bg:#fffbe8;--c0:#000000;--c1:#1d4ed8;--size:28px;--lh:1.9;--ls:-0.1em;--ws:0.25em;
         --font:"OpenDyslexic",Verdana,sans-serif;}
   [hidden]{display:none!important}
   body{background:#f4f1ea;color:#1f2937}
   .top{background:#fff;border-bottom:1px solid #e7e2d6;position:sticky;top:0;z-index:20}
-  .bar{max-width:1000px;margin:0 auto;padding:.7rem 1rem;display:flex;align-items:center;justify-content:space-between;position:relative}
-  .top h1{margin:0;font-size:1.3rem;font-weight:700;letter-spacing:-.01em}
-  .top h1 .a{color:#111} .top h1 .b{color:#1d4ed8}
-  .iconbtn{width:44px;height:44px;padding:0;margin:0;border-radius:50%;display:grid;place-items:center;
+  .bar{max-width:1000px;margin:0 auto;padding:.35rem 1rem;display:flex;align-items:center;justify-content:space-between;position:relative}
+  .top h1{margin:0;font-size:1.3rem;font-weight:700;letter-spacing:-.01em;color:#000}
+    .iconbtn{width:38px;height:38px;padding:0;margin:0;border-radius:50%;display:grid;place-items:center;
            background:#fff;color:#334155;border:1px solid #d9d4c7}
   .iconbtn[aria-expanded="true"]{background:#eef2ff;border-color:#1d4ed8;color:#1d4ed8}
-  .iconbtn svg,.btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .iconbtn svg,.btn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .settings{position:absolute;right:1rem;top:calc(100% + 6px);width:min(92vw,380px);max-height:78vh;overflow:auto;
             background:#fff;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 12px 32px #0003;padding:1.1rem 1.2rem .6rem}
   .settings h2{font-size:1rem;margin:0 0 .9rem}
@@ -31,7 +30,7 @@
   .settings output{float:right;color:#64748b;font-variant-numeric:tabular-nums}
   .colors{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem}
   .colors label{margin:0 0 .9rem}
-  main.container{max-width:1000px;padding:1.2rem 1rem 3rem}
+  main.container{max-width:1000px;padding:1rem 1rem 2rem}
   .card{background:#fff;border-radius:18px;padding:1.2rem;box-shadow:0 1px 3px #0001;margin-bottom:1.1rem}
   .row{display:flex;flex-wrap:wrap;gap:.7rem;align-items:center}
   .btn{display:inline-flex;align-items:center;gap:.55rem;padding:.8rem 1.4rem;margin:0;border-radius:999px;
@@ -39,20 +38,25 @@
   .btn.alt{background:#e5e7eb;color:#111}
   .ghost{margin:0;padding:.6rem 1.1rem;background:transparent;color:var(--pico-primary);border:1px solid var(--pico-primary);border-radius:999px}
   input[type=file]{display:none}
-  #status{font-size:.9rem;color:#64748b;margin-top:.6rem;min-height:1.2em}
+  .actions{margin-bottom:1rem}
+  #status{font-size:.9rem;color:#64748b;margin-top:.6rem}
+  #status:empty{display:none}
   #review{margin-top:.8rem}
   #review textarea{min-height:150px;margin-bottom:.7rem}
   #out{background:var(--bg);border-radius:18px;padding:1.4rem 1.5rem;font-family:var(--font);font-size:var(--size);
-       line-height:calc(1.5em + var(--lh));letter-spacing:var(--ls);word-spacing:var(--ws);min-height:140px;box-shadow:0 1px 3px #0001}
+       line-height:var(--lh);letter-spacing:var(--ls);word-spacing:var(--ws);min-height:140px;box-shadow:0 1px 3px #0001}
   #out p{margin:0 0 1em}
   #out p.hint{font-family:system-ui,sans-serif;font-size:1rem;line-height:1.5;letter-spacing:0;word-spacing:0;color:#64748b}
   .s0{color:var(--c0)} .s1{color:var(--c1)}
+  @media (max-width:767px){
+    #out{margin-left:-1rem;margin-right:-1rem;border-radius:0;box-shadow:none}
+  }
 </style>
 </head>
 <body>
 <header class="top">
   <div class="bar">
-    <h1>Lector per <span class="a">síl·</span><span class="b">la</span><span class="a">bes</span></h1>
+    <h1>Lector per síl·labes</h1>
     <button id="setbtn" class="iconbtn" type="button" aria-label="Opcions" aria-expanded="false" aria-controls="settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     </button>
@@ -69,9 +73,9 @@
       <label for="size">Mida del text <output id="size-v"></output>
         <input id="size" type="range" min="16" max="64" step="1" value="28"></label>
       <label for="lh">Espai entre línies <output id="lh-v"></output>
-        <input id="lh" type="range" min="-2" max="40" step="1" value="-2"></label>
+        <input id="lh" type="range" min="1.2" max="3" step="0.1" value="1.9"></label>
       <label for="ls">Espai entre lletres <output id="ls-v"></output>
-        <input id="ls" type="range" min="0" max="0.25" step="0.01" value="0.04"></label>
+        <input id="ls" type="range" min="-0.1" max="0.25" step="0.01" value="-0.1"></label>
       <label for="ws">Espai entre paraules <output id="ws-v"></output>
         <input id="ws" type="range" min="0" max="1" step="0.05" value="0.25"></label>
       <div class="colors">
@@ -86,7 +90,7 @@
 </header>
 
 <main class="container">
-  <section class="card">
+  <section class="actions">
     <div class="row">
       <label class="btn" for="file">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -197,18 +201,18 @@ function render(){
 
 /* ---------- Opcions ---------- */
 const IDS=["font","size","lh","ls","ws","c0","c1","bg"];
-const DEF={font:'"OpenDyslexic",Verdana,sans-serif',size:28,lh:-2,ls:0.04,ws:0.25,c0:"#000000",c1:"#1d4ed8",bg:"#fffbe8",cont:true};
+const DEF={font:'"OpenDyslexic",Verdana,sans-serif',size:28,lh:1.9,ls:-0.1,ws:0.25,c0:"#000000",c1:"#1d4ed8",bg:"#fffbe8",cont:true};
 function apply(){
   const r=document.documentElement.style, v=i=>$(i).value;
   r.setProperty("--font",v("font"));
   r.setProperty("--size",v("size")+"px");
-  r.setProperty("--lh",v("lh")+"px");
+  r.setProperty("--lh",v("lh"));
   r.setProperty("--ls",v("ls")+"em");
   r.setProperty("--ws",v("ws")+"em");
   r.setProperty("--c0",v("c0")); r.setProperty("--c1",v("c1")); r.setProperty("--bg",v("bg"));
-  $("size-v").textContent=v("size")+" px"; $("lh-v").textContent=v("lh")+" px";
+  $("size-v").textContent=v("size")+" px"; $("lh-v").textContent=v("lh");
   $("ls-v").textContent=v("ls")+" em";     $("ws-v").textContent=v("ws")+" em";
-  try{ localStorage.setItem("silabes2",JSON.stringify(
+  try{ localStorage.setItem("silabes3",JSON.stringify(
     Object.assign(Object.fromEntries(IDS.map(i=>[i,v(i)])),{cont:$("cont").checked}))); }catch(e){}
 }
 function load(s){
@@ -216,7 +220,7 @@ function load(s){
   $("cont").checked=s.cont!==false;
 }
 load(DEF);
-try{ const s=JSON.parse(localStorage.getItem("silabes2")||"null"); if(s) load(s); }catch(e){}
+try{ const s=JSON.parse(localStorage.getItem("silabes3")||"null"); if(s) load(s); }catch(e){}
 for(const i of IDS) $(i).addEventListener("input",apply);
 $("cont").addEventListener("change",()=>{apply();render();});
 $("reset").onclick=()=>{load(DEF);apply();render();};
